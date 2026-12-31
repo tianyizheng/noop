@@ -22,7 +22,8 @@ The user tells one agent (Claude Code or Codex) to fix or improve something. Tha
    `~/.local/lib/ledger-sideload/noop-install.sh <actions-run-id>` (or `<file.ipa>` from the Mac).
    It re-signs with the server's Apple ID, installs over Wi-Fi as an in-place update, and keeps the
    previous build as `NOOP.prev.ipa`.
-6. Reports the build number and what to check on the phone, and updates the table.
+6. Reports the build number and what to check on the phone, and updates the table. The phone shows
+   the build in NOOP's strap log header (Live → Strap log → Copy): `App: <version> (<build>) local.household.noop`.
 
 No backup step. If a build is bad: `noop-install.sh rollback`, then revert the commit on `personal`.
 Never uninstall the app (that deletes the on-device data); a code rollback doesn't undo a database
@@ -46,4 +47,4 @@ already has drop out. Remove their rows below. Force-push `personal` with `--for
 ## Open fixes
 | Topic | Upstream issue | Fix branch | Upstream PR | On `personal` | Owner |
 |---|---|---|---|---|---|
-| WHOOP 4.0 labelled 5.0 / MG | #2880 (reverse case) | fix/whoop-model-from-connected-services | #3017 | yes | Claude |
+| WHOOP 4.0 labelled 5.0 / MG | #2880 (reverse case) | fix/whoop-model-from-connected-services | #3017 | yes (build 437, confirmed on phone) | Claude |
