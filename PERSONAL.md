@@ -10,13 +10,23 @@ Shared by every agent (Claude Code, Codex) working on NOOP for this household. O
 - `personal` — what the phone runs: an upstream release tag + fixes not yet released upstream,
   plus this file and `.github/workflows/personal-ios.yml`. Pushing it builds the IPA.
 
-## New issue
-1. Search upstream issues/PRs first; it may already be fixed or in review.
-2. Claim it in the table below (commit to `personal`) or open a draft PR, so agents don't collide.
-3. Fix on `fix/<topic>` from `origin/main`; open the upstream PR (template, honest hardware note).
-4. `git cherry-pick` the commit onto `personal`, push, download the `noop-ios-<build>` artifact.
-5. Install as an in-place UPDATE over the existing app. Never uninstall (loses the on-device DB).
-   Take a NOOP backup first.
+## Flow (standing approval — agents do every step without asking)
+The user tells one agent (Claude Code or Codex) to fix or improve something. That agent then:
+1. Searches upstream issues/PRs, then claims the work in the table below (or opens a draft PR).
+2. Fixes it on `fix/<topic>` from `origin/main`, with tests, and opens the upstream PR (template,
+   honest hardware note). Improvements that upstream wouldn't want can live only on `personal`.
+3. Cherry-picks the commit onto `personal` and pushes. No approval needed for pushes to this fork.
+4. Builds: the push runs the cloud Mac build (`Personal iOS build`), or build on the user's Mac with
+   the same identity settings as `.github/workflows/personal-ios.yml`.
+5. Once the build and its tests pass, installs it from linuxbox:
+   `~/.local/lib/ledger-sideload/noop-install.sh <actions-run-id>` (or `<file.ipa>` from the Mac).
+   It re-signs with the server's Apple ID, installs over Wi-Fi as an in-place update, and keeps the
+   previous build as `NOOP.prev.ipa`.
+6. Reports the build number and what to check on the phone, and updates the table.
+
+No backup step. If a build is bad: `noop-install.sh rollback`, then revert the commit on `personal`.
+Never uninstall the app (that deletes the on-device data); a code rollback doesn't undo a database
+migration, so call out any change that migrates the schema before installing it.
 
 ## Upstream release
 Rebase `personal` onto the new tag (`git rebase --onto vX.Y.Z <old-tag> personal`); commits upstream
@@ -28,6 +38,8 @@ already has drop out. Remove their rows below. Force-push `personal` with `--for
   upstream changed bundle ids — stop and ask; don't edit the assertion to pass.
 - The fork's upstream workflows are disabled (incl. the scheduled branch pruner). Keep them disabled.
 - Artifacts are public (unsigned, no secrets, 1-day retention). Never add secrets or health data.
+- The 7-day signature is refreshed by the server's `noop-sideload.timer`; installing a new build
+  just replaces the IPA it re-signs.
 - Macs/runners build; linuxbox has no Xcode. Upstream StrandTests host may hang in agent sessions;
   test pure helpers via a SwiftPM harness against `Packages/WhoopStore` + `WhoopProtocol`.
 
