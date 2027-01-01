@@ -48,3 +48,4 @@ already has drop out. Remove their rows below. Force-push `personal` with `--for
 | Topic | Upstream issue | Fix branch | Upstream PR | On `personal` | Owner |
 |---|---|---|---|---|---|
 | WHOOP 4.0 labelled 5.0 / MG | #2880 (reverse case) | fix/whoop-model-from-connected-services | #3017 | yes (build 437, confirmed on phone) | Claude |
+| WHOOP 4.0 vendor channel silent, history stalls | #2991 (related) | fix/whoop4-silent-command-channel | #3018 | yes (build pending) | Claude |
