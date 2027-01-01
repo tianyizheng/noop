@@ -52,5 +52,6 @@ already has drop out. Remove their rows below. Force-push `personal` with `--for
 | WHOOP 4.0 labelled 5.0 / MG | #2880 (reverse case) | fix/whoop-model-from-connected-services | #3017 | yes (since 437, confirmed on phone) | Claude |
 | WHOOP 4.0 vendor channel silent, history stalls | #2991 (related) | fix/whoop4-silent-command-channel | #3018 | yes (438; not yet seen firing) | Claude |
 | Sync spins forever when strap answers PENDING but serves no history | — | fix/backfill-session-stuck-without-history | #3019 | yes (439) | Claude |
+| OpenAI Coach Astra request and model picker | #2947 (related) | fix/coach-astra | #2754 #2971 #3000 (related) | claimed | Codex |
 
 Installed build: **439** (rollback: 438).
