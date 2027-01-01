@@ -6,6 +6,10 @@ name: Personal iOS build
 on:
   workflow_dispatch:
     inputs:
+      intel:
+        description: "Use an Intel Mac when GitHub has no arm64 capacity"
+        type: boolean
+        default: false
       build:
         description: "CFBundleVersion (must be higher than the installed build)"
         required: true
@@ -17,7 +21,7 @@ concurrency:
 jobs:
   build:
     if: github.repository == 'tianyizheng/noop' && github.actor == github.repository_owner
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
