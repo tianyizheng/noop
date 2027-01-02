@@ -5,6 +5,22 @@ import StrandAnalytics
 @testable import Strand
 
 final class RawPhysiologyUnionTests: XCTestCase {
+    @MainActor
+    func testCanonicalSleepEditSurvivesSwitchToRing() async throws {
+        let store = try await WhoopStore.inMemory()
+        let block = CachedSleepSession(startTs: 100_000, endTs: 120_000, efficiency: nil,
+                                       restingHr: nil, avgHrv: nil, stagesJSON: nil)
+        _ = try await store.upsertSleepSessions([block], deviceId: "my-whoop-noop")
+        _ = try await store.upsertSleepSessions([block], deviceId: "oura-ring-noop")
+        _ = try await store.applySleepEdit(deviceId: "my-whoop-noop", detectedStartTs: block.startTs,
+                                           newStartTs: block.startTs, newEndTs: 125_000)
+        let repo = Repository(deviceId: "oura-ring")
+        repo.setStoreForTesting(store)
+        let edits = await repo.selfHealEditedStages(from: 90_000, to: 140_000)
+        XCTAssertEqual(edits.map { $0.endTs }, [125_000])
+        XCTAssertEqual(edits.first?.deviceId, "my-whoop-noop")
+    }
+
     func testCrossSourceSleepNightKeepsActiveCopyAndDistinctBlocks() {
         func block(_ source: String, _ start: Int, _ end: Int) -> CachedSleepSession {
             CachedSleepSession(startTs: start, endTs: end, efficiency: nil, restingHr: nil,
