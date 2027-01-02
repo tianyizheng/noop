@@ -1802,20 +1802,20 @@ final class Repository: ObservableObject {
     /// raw over each edited night's LOCKED bounds and rewrite the stage breakdown ONLY, never the user's
     /// bed/wake correction. Idempotent: a night already staged from raw re-derives to the same JSON
     /// (equality-skip, no write); a night edited-too-early heals the moment its raw arrives; a true
-    /// imported night (raw never dense) is left untouched (`restageFromRaw` returns nil). Reads/writes the
-    /// COMPUTED source , the same one `analyzeRecent` reads edited rows from. Returns the (possibly
-    /// refreshed) edited rows so the caller recomputes daily aggregates from the corrected stages.
+    /// imported night (raw never dense) is left untouched (`restageFromRaw` returns nil). Return edits from every computed source visible to
+    /// the dashboard, even when a device switch moved the active raw stream to another namespace.
     func selfHealEditedStages(from windowStart: Int, to windowEnd: Int) async -> [CachedSleepSession] {
         guard let store = await ensureStore() else { return [] }
         func editedRows() async -> [CachedSleepSession] {
-            ((try? await store.sleepSessions(deviceId: computedDeviceId, from: windowStart,
-                                             to: windowEnd, limit: 100_000)) ?? [])
-                .filter { $0.userEdited }
+            let rows = await unionRawSleepBlocks(store: store, ids: rawComputedReadIds(store: store),
+                                                 from: windowStart, to: windowEnd, limit: 100_000)
+            return Self.dedupBlocks(rows.filter { $0.userEdited })
         }
         let edited = await editedRows()
         guard !edited.isEmpty else { return [] }
         var healed = false
-        for row in edited {
+        // Only the active source has matching raw inputs for restageFromRaw.
+        for row in edited where row.deviceId == computedDeviceId {
             // Re-derive over the LOCKED corrected window (effective onset → wake). Skip when the raw
             // isn't dense yet, or when the result already matches what's stored (steady state , no write).
             guard let newJSON = await restageFromRaw(start: row.effectiveStartTs, end: row.endTs),
