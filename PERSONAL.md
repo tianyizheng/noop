@@ -55,6 +55,6 @@ already has drop out. Remove their rows below. Force-push `personal` with `--for
 | OpenAI Coach Astra request and model picker | #2947 (related) | fix/coach-astra | #3020 | yes (440, installed; live API unverified) | Codex |
 | Visible workout detections and tennis confirmation | #2187 #928 | personal only | differs from upstream opt-in | 441 installed, phone UI unverified | Codex |
 | Oura Gen 4 identification and connection diagnostics | #772 | fix/oura-ore06 | #3021 | 442 installed, ring data verified, personal-only fallback for unsupported manager | Codex |
-| Overnight HRV and sleep edit audit | #2943 #1657 | fix/sleep-coverage | #3023 | 443 staged, personal retained HRV and manual sleep duration | Codex |
+| Overnight HRV and sleep edit audit | #2943 #1657 | fix/sleep-coverage | #3023 | 443 installed, on-device confirmation pending, personal retained HRV and manual sleep duration | Codex |
 
-Installed build: **442** (rollback: 441).
+Installed build: **443** (rollback: 442).
