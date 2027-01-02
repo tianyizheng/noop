@@ -3185,6 +3185,11 @@ final class Repository: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: Self.autoDetectDismissedKey) }
     }
 
+    func showCapturedWorkout(_ w: DetectedWorkout) -> Bool {
+        Self.selectAutoDetectCandidate([w], autoDismissedTokens: autoDetectDismissedSpans,
+            detectedDismissedTokens: dismissedDetectedSpans + autoDetectDismissedSpans) != nil
+    }
+
     /// Token for one auto-detect span (matches the detector's integer seconds).
     nonisolated private static func autoDetectToken(_ w: DetectedWorkout) -> String {
         "\(w.startSec):\(w.endSec)"

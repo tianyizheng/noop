@@ -1492,6 +1492,9 @@ struct TodayView: View {
                 // and opens the in-exercise screen. Its own leaf owns the AppModel observation + per-second
                 // clock, so the live tick never re-renders TodayView.body.
                 ActiveWorkoutIndicatorSection(showStart: selectedDayOffset == 0)
+                if let metric = displayDay, metric.day == selectedDayKey, (metric.exerciseCount ?? 0) > 0 {
+                    CapturedWorkouts(metric: metric).id(selectedDayKey)
+                }
                 // The "still building" and "new here?" prompts are about getting today's scores going,
                 // so they stay anchored to today rather than reappearing on every navigated past day.
                 if selectedDayOffset == 0 && repo.today?.recovery == nil {
@@ -1532,7 +1535,7 @@ struct TodayView: View {
                 }
                 // Opt-in "looks like a workout?" suggestion (default OFF). Renders only when the
                 // Settings toggle is on AND the detector finds a recent unsaved, un-dismissed window.
-                AutoWorkoutCard()
+                if selectedDayOffset == 0 && (displayDay?.exerciseCount ?? 0) == 0 { AutoWorkoutCard() }
                 sourcesSection
             }
             #if os(iOS)

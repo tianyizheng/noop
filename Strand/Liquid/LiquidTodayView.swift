@@ -359,6 +359,9 @@ struct LiquidTodayView: View {
                     // pinned above the reorderable block so an active manual workout is immediately visible
                     // and opens the existing workout flow. Today also offers Start when no workout is active.
                     ActiveWorkoutIndicatorSection(showStart: selectedDayOffset == 0)
+                    if let metric = displayDay, metric.day == selectedDayKey, (metric.exerciseCount ?? 0) > 0 {
+                        CapturedWorkouts(metric: metric).id(selectedDayKey)
+                    }
                     // #today-layout (parity with Android): every Today section — the Charge/Effort/Rest hero
                     // and Start-session included — renders in the user's saved order. Reorder via the Arrange
                     // sheet (the header's up/down button; native drag rows); the order persists under the
@@ -396,7 +399,7 @@ struct LiquidTodayView: View {
                     // (after the cards block, before Data Sources) and the same leaf Android renders.
                     // Self-gates on the toggle AND on the detector finding an unsaved, un-dismissed window,
                     // so it renders nothing by default.
-                    AutoWorkoutCard()
+                    if selectedDayOffset == 0 && (displayDay?.exerciseCount ?? 0) == 0 { AutoWorkoutCard() }
                     dataSourcesSection
                     Color.clear.frame(height: 90) // floating tab-bar clearance
                 }

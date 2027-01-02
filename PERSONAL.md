@@ -53,6 +53,6 @@ already has drop out. Remove their rows below. Force-push `personal` with `--for
 | WHOOP 4.0 vendor channel silent, history stalls | #2991 (related) | fix/whoop4-silent-command-channel | #3018 | yes (438; not yet seen firing) | Claude |
 | Sync spins forever when strap answers PENDING but serves no history | — | fix/backfill-session-stuck-without-history | #3019 | yes (439) | Claude |
 | OpenAI Coach Astra request and model picker | #2947 (related) | fix/coach-astra | #3020 | yes (440, installed; live API unverified) | Codex |
-| Visible workout detections and tennis confirmation | #2187 #928 | fix/visible-workouts | pending | claimed | Codex |
+| Visible workout detections and tennis confirmation | #2187 #928 | personal only | differs from upstream opt-in | 441 staged | Codex |
 
 Installed build: **440** (rollback: 439).
