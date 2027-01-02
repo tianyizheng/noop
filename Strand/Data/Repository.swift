@@ -955,7 +955,7 @@ final class Repository: ObservableObject {
         // live data AND the canonical history both surface, deduped per day (active strap wins). Collapses to
         // a single id on a single-device install (byte-identical to before).
         let imported = await unionDailyMetrics(store: store, from: fromDay, to: toDay)
-        let computed = await unionComputedDailyMetrics(store: store, from: fromDay, to: toDay)
+        let scoredDays = await unionComputedDailyMetrics(store: store, from: fromDay, to: toDay)
         let apple = (try? await store.dailyMetrics(deviceId: Self.appleHealthSource, from: fromDay, to: toDay)) ?? []
         let activityFile = (try? await store.dailyMetrics(deviceId: Self.activityFileSource, from: fromDay, to: toDay)) ?? []
         let impSleep = await unionSleepSessions(store: store, from: lo, to: hi)
@@ -988,6 +988,9 @@ final class Repository: ObservableObject {
             // when a WHOOP/Apple import also covers that day. The computed ("-noop") session carries the edit,
             // and IntelligenceEngine re-keys the computed DAILY row from it; collect those edited days so the
             // merge lets the computed row's SLEEP fields win there (imports still win on every un-edited day).
+            let retained = ChargeBaselines.retainedNights(compSleep,
+                excluding: Set(scoredDays.map { $0.day }), offset: TimeZone.current.secondsFromGMT(for: now))
+            let computed = (scoredDays + retained).sorted { $0.day < $1.day }
             let editedDays = Self.userEditedDays(compSleep)
             return MergedCaches(
                 importedSleep: fig,
@@ -1556,7 +1559,7 @@ final class Repository: ObservableObject {
     /// night) does it fall back to reshaping the stored summary (`SleepWindowReclip`). Refreshes so the
     /// hero re-reads the corrected night immediately.
     func editSleepTimes(detectedStartTs: Int, oldEndTs: Int, storedStagesJSON: String?,
-                        newStartTs: Int, newEndTs: Int) async {
+                        newStartTs: Int, newEndTs: Int, resumedAt: Int? = nil) async {
         guard let store = await ensureStore() else { return }
         // #940 belt-and-braces: never persist a future-ending or inverted corrected window, whatever
         // the UI sent. The editor's own guards (past-bounded bed picker + cross-midnight auto-correct
@@ -1570,9 +1573,16 @@ final class Repository: ObservableObject {
         // imported night (no strap data at all) AND for the transient case where the user edits BEFORE
         // a sync has imported this window , the latter then self-heals on the next post-sync
         // `analyzeRecent` (see `selfHealEditedStages`), which re-derives the real stages once raw lands.
-        let stagesJSON = await restageFromRaw(start: safeStartTs, end: safeEndTs)
-            ?? SleepWindowReclip.reclip(stagesJSON: storedStagesJSON, sessionStart: detectedStartTs,
-                                        oldEnd: oldEndTs, newStart: safeStartTs, newEnd: safeEndTs)
+        let clipped = SleepWindowReclip.reclip(stagesJSON: storedStagesJSON, sessionStart: detectedStartTs,
+                                                oldEnd: oldEndTs, newStart: safeStartTs, newEnd: safeEndTs)
+        let stagesJSON: String?
+        if let resumedAt {
+            stagesJSON = SleepWindowReclip.resumed(clipped, at: resumedAt, until: safeEndTs) ?? clipped
+        } else if storedStagesJSON?.contains("manual_sleep") == true {
+            stagesJSON = SleepWindowReclip.removingReturn(clipped)
+        } else {
+            stagesJSON = await restageFromRaw(start: safeStartTs, end: safeEndTs) ?? clipped
+        }
         // Apply to the source that actually OWNS this block, resolved against every namespace the Sleep
         // tab can display (computed precedence preserved by ordering). Stop at the first source that
         // matched, so a coincidental same-startTs row in another namespace never takes a second edit —
@@ -1834,6 +1844,7 @@ final class Repository: ObservableObject {
         var healed = false
         // Only the active source has matching raw inputs for restageFromRaw.
         for row in edited where row.deviceId == computedDeviceId {
+            if row.stagesJSON?.contains("manual_sleep") == true { continue }
             // Re-derive over the LOCKED corrected window (effective onset → wake). Skip when the raw
             // isn't dense yet, or when the result already matches what's stored (steady state , no write).
             guard let newJSON = await restageFromRaw(start: row.effectiveStartTs, end: row.endTs),

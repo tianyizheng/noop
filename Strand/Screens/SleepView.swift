@@ -266,10 +266,12 @@ struct SleepView: View {
                 SleepTimeEditor(bedTs: edit.bedTs, wakeTs: edit.wakeTs,
                                 coverage: coverageLo...max(edit.wakeTs, coverageLo + 1),
                                 suppressesReDetection: !edit.userEdited,
-                                onSave: { newBedTs, newWakeTs in
+                                lastSleepEnd: SleepWindowReclip.lastMeasuredSleepEnd(edit.stagesJSON),
+                                priorReturn: SleepWindowReclip.resumedStart(edit.stagesJSON),
+                                onSave: { newBedTs, newWakeTs, resumedAt in
                     await repo.editSleepTimes(detectedStartTs: edit.detectedStartTs, oldEndTs: edit.wakeTs,
                                               storedStagesJSON: edit.stagesJSON,
-                                              newStartTs: newBedTs, newEndTs: newWakeTs)
+                                              newStartTs: newBedTs, newEndTs: newWakeTs, resumedAt: resumedAt)
                     // Re-score the day so the dashboard aggregates (Rest / recovery) honor the corrected
                     // sleep window, not just the Sleep tab's session view; then refresh the read cache.
                     await intelligence.analyzeRecent()
@@ -302,7 +304,7 @@ struct SleepView: View {
                 SleepTimeEditor(bedTs: seed.bedTs, wakeTs: seed.wakeTs,
                                 title: "Add a nap",
                                 blurb: "Pick when the nap started and ended. NOOP stages it from your data as its own session, separate from the night's sleep.",
-                                bedLabel: "Nap started", wakeLabel: "Nap ended") { startTs, endTs in
+                                bedLabel: "Nap started", wakeLabel: "Nap ended") { startTs, endTs, _ in
                     await repo.addManualNap(startTs: startTs, endTs: endTs)
                     // Re-score so the day's aggregates pick up the new session, exactly like an edit.
                     await intelligence.analyzeRecent()
@@ -1463,11 +1465,16 @@ struct SleepView: View {
         // the hypnogram needed 300s because stages shared one staircase — rows tolerate detail.
         let smoothed = Hypnogram.displaySmoothed(intervals.sorted { $0.start < $1.start }, minDuration: 90)
         let origin = smoothed.first?.start ?? 0
-        let span = max(1, (smoothed.map(\.end).max() ?? 1) - origin)
+        let recordedEnd = smoothed.map(\.end).max() ?? 1
+        let span = max(1, (s.unstaged > 0 ? max(recordedEnd, s.total * 60) : recordedEnd) - origin)
         VStack(alignment: .leading, spacing: NoopMetrics.space2) {
             // WHOOP's hero pair: HOURS OF SLEEP + RESTORATIVE SLEEP (deep + REM), each against
             // its 30-day typical.
             sleepHeadline(s)
+            if s.unstaged > 0 {
+                Text("Includes \(durationText(s.unstaged)) of manually confirmed sleep without stages.")
+                    .font(StrandFont.footnote).foregroundStyle(StrandPalette.textSecondary)
+            }
             // WHOOP's sleeping heart-rate chart above the rows: thin HR trace across the night.
             // Selecting a stage tints the trace + washes the chart columns during that stage.
             sleepHRChart(intervals: smoothed, origin: origin, span: span, night: night)
@@ -2300,6 +2307,7 @@ struct SleepView: View {
             let stage: SleepStage
             switch name {
             case "wake", "awake": stage = .awake; stages.awake += minutes
+            case "manual_sleep": stages.unstaged += minutes; continue
             case "light": stage = .light; stages.light += minutes
             case "deep": stage = .deep; stages.deep += minutes
             case "rem": stage = .rem; stages.rem += minutes
@@ -2826,7 +2834,10 @@ private struct AddNapSeed: Identifiable {
 /// the current values, including each calendar date. Hands the chosen unix-second (bed, wake) back via
 /// `onSave`. Pure presentation + a single async save — persistence lives in the repo.
 private struct SleepTimeEditor: View {
-    let onSave: (Int, Int) async -> Void
+    let onSave: (Int, Int, Int?) async -> Void
+    private let lastSleepEnd: Date?
+    @State private var includeReturn = false
+    @State private var returned: Date
     /// Optional destructive delete (#68). Non-nil for an existing main-sleep / nap edit (the editor then
     /// shows a "Delete this sleep" button gated behind a confirmation); nil for the "Add a nap" sheet,
     /// which has nothing to delete yet.
@@ -2864,14 +2875,18 @@ private struct SleepTimeEditor: View {
     /// action; `deleteLabel` lets the nap editor say "Delete this nap".
     init(bedTs: Int, wakeTs: Int,
          title: LocalizedStringKey = "Edit sleep times",
-         blurb: LocalizedStringKey = "Correct when you went to bed and woke. Stages are re-derived from your data; the edit is kept through the next strap sync.",
+         blurb: LocalizedStringKey = "Set your bedtime and final wake time. If you slept again after the last recorded stage, add your return time below.",
          bedLabel: LocalizedStringKey = "Asleep",
          wakeLabel: LocalizedStringKey = "Woke",
          deleteLabel: LocalizedStringKey = "Delete this sleep",
          coverage: ClosedRange<Int>? = nil,
          suppressesReDetection: Bool = true,
-         onSave: @escaping (Int, Int) async -> Void,
+         lastSleepEnd: Int? = nil, priorReturn: Int? = nil,
+         onSave: @escaping (Int, Int, Int?) async -> Void,
          onDelete: (() async -> Void)? = nil) {
+        self.lastSleepEnd = lastSleepEnd.map { Date(timeIntervalSince1970: Double($0)) }
+        _includeReturn = State(initialValue: priorReturn != nil)
+        _returned = State(initialValue: Date(timeIntervalSince1970: Double(priorReturn ?? lastSleepEnd ?? wakeTs)))
         self.onSave = onSave
         self.onDelete = onDelete
         self.title = title; self.blurb = blurb
@@ -2895,17 +2910,23 @@ private struct SleepTimeEditor: View {
             now: Int(Date().timeIntervalSince1970))
     }
 
+    private var returnAvailable: Bool {
+        guard let boundary = lastSleepEnd else { return false }
+        return bed < boundary && boundary < wake
+    }
+
     /// The single save funnel: both the direct Save and the #940 disjoint confirm land here.
     private func commit(start: Int, end: Int) {
         saving = true
         Task {
-            await onSave(start, end)
+            let resume = Int(returned.timeIntervalSince1970)
+            await onSave(start, end, includeReturn && returnAvailable && resume > start && resume < end ? resume : nil)
             dismiss()
         }
     }
 
     var body: some View {
-        let canSave = validatedWindow != nil
+        let canSave = validatedWindow != nil && (!includeReturn || !returnAvailable || (returned < wake && returned > bed))
 
         VStack(alignment: .leading, spacing: NoopMetrics.gap) {
             Text(title).font(StrandFont.title2).foregroundStyle(StrandPalette.textPrimary)
@@ -2934,6 +2955,15 @@ private struct SleepTimeEditor: View {
                 }
             }
 
+            if let boundary = lastSleepEnd, boundary < wake, bed < boundary {
+                Toggle("Fell back asleep", isOn: $includeReturn)
+                if includeReturn {
+                    DatePicker("Back asleep", selection: $returned, in: boundary...max(wake, returned),
+                               displayedComponents: [.date, .hourAndMinute])
+                    Text("Time from here to your final wake counts as sleep without assigning a sleep stage.")
+                        .font(StrandFont.footnote)
+                }
+            }
             // Destructive delete for an existing night/nap (#68). Confirmation-gated so a tap can't clear
             // a night by accident; nil for the "Add a nap" sheet (nothing to delete). Sits below the
             // pickers, visually separated from the primary Save action.

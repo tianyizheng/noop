@@ -81,3 +81,43 @@ public enum SleepWindowReclip {
         return String(data: d, encoding: .utf8)
     }
 }
+
+// Preserve measured stages. A user-confirmed return to sleep is duration
+// evidence only. It must never be represented as light, REM or deep sleep.
+extension SleepWindowReclip {
+    private struct Part: Codable {
+        var start: Int
+        var end: Int
+        var stage: String
+    }
+
+    public static func lastMeasuredSleepEnd(_ json: String?) -> Int? {
+        guard let json, let parts = try? JSONDecoder().decode([Part].self, from: Data(json.utf8)) else { return nil }
+        return parts.filter { ["light", "rem", "deep"].contains($0.stage) }.map(\.end).max()
+    }
+
+    public static func resumedStart(_ json: String?) -> Int? {
+        guard let json, let parts = try? JSONDecoder().decode([Part].self, from: Data(json.utf8)) else { return nil }
+        return parts.first { $0.stage == "manual_sleep" }?.start
+    }
+
+    public static func removingReturn(_ json: String?) -> String? {
+        guard let json, var parts = try? JSONDecoder().decode([Part].self, from: Data(json.utf8)),
+              parts.contains(where: { $0.stage == "manual_sleep" }) else { return json }
+        for i in parts.indices where parts[i].stage == "manual_sleep" { parts[i].stage = "wake" }
+        guard let data = try? JSONEncoder().encode(parts) else { return json }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    public static func resumed(_ json: String?, at instant: Int, until end: Int) -> String? {
+        guard let json, let boundary = lastMeasuredSleepEnd(json), instant >= boundary, instant < end,
+              var parts = try? JSONDecoder().decode([Part].self, from: Data(json.utf8)),
+              parts.allSatisfy({ $0.end <= boundary || ($0.start >= boundary && ["wake", "awake", "manual_sleep"].contains($0.stage)) })
+        else { return nil }
+        parts.removeAll { $0.start >= boundary }
+        if instant > boundary { parts.append(Part(start: boundary, end: instant, stage: "wake")) }
+        parts.append(Part(start: instant, end: end, stage: "manual_sleep"))
+        guard let data = try? JSONEncoder().encode(parts) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+}

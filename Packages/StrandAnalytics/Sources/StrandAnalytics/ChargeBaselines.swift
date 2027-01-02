@@ -183,3 +183,27 @@ public enum ChargeBaselines {
             "rhr=\(part(restingHR)) resp=\(part(resp)) skin=\(part(skin))"
     }
 }
+
+// A device switch can evict a computed daily row while leaving its measured
+// session intact. Only fill absent days. A present day with nil HRV is a
+// scoring refusal and must remain nil. Never source a baseline from a short nap.
+extension ChargeBaselines {
+    public static func retainedNights(_ sessions: [CachedSleepSession], excluding: Set<String>,
+                                      offset: Int) -> [DailyMetric] {
+        var best: [String: CachedSleepSession] = [:]
+        for s in sessions {
+            let day = AnalyticsEngine.dayString(s.endTs, offsetSec: offset)
+            guard !excluding.contains(day), s.endTs > s.effectiveStartTs else { continue }
+            if let prior = best[day], prior.endTs - prior.effectiveStartTs >= s.endTs - s.effectiveStartTs { continue }
+            best[day] = s
+        }
+        return best.compactMap { day, s in
+            guard !s.userEdited, let value = s.avgHrv, value.isFinite, value > 0,
+                  let m = SleepStageTotals.minutes(fromStagesJSON: s.stagesJSON),
+                  m.asleep >= 180 else { return nil }
+            return DailyMetric(day: day, totalSleepMin: m.asleep, efficiency: s.efficiency,
+                               deepMin: m.deep, remMin: m.rem, lightMin: m.light, disturbances: nil,
+                               restingHr: s.restingHr, avgHrv: value, recovery: nil, strain: nil, exerciseCount: nil)
+        }.sorted { $0.day < $1.day }
+    }
+}

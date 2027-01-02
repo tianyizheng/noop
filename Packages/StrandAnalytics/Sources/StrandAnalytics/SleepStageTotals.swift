@@ -8,7 +8,8 @@ public enum SleepStageTotals {
 
     public struct Minutes: Equatable {
         public var awake: Double, light: Double, deep: Double, rem: Double
-        public var asleep: Double { light + deep + rem }
+        public var unstaged: Double = 0
+        public var asleep: Double { light + deep + rem + unstaged }
         public var inBed: Double { asleep + awake }
         public init(awake: Double = 0, light: Double = 0, deep: Double = 0, rem: Double = 0) {
             self.awake = awake; self.light = light; self.deep = deep; self.rem = rem
@@ -29,6 +30,7 @@ public enum SleepStageTotals {
                 let mins = Double(e - s) / 60.0
                 switch name {
                 case "wake", "awake": m.awake += mins
+                case "manual_sleep": m.unstaged += mins
                 case "light": m.light += mins
                 case "deep": m.deep += mins
                 case "rem": m.rem += mins
@@ -39,7 +41,8 @@ public enum SleepStageTotals {
         }
         if let dict = obj as? [String: Any] {                  // minute dict (imported)
             func v(_ k: String) -> Double { (dict[k] as? NSNumber)?.doubleValue ?? 0 }
-            let m = Minutes(awake: v("awake"), light: v("light"), deep: v("deep"), rem: v("rem"))
+            var m = Minutes(awake: v("awake"), light: v("light"), deep: v("deep"), rem: v("rem"))
+            m.unstaged = v("manual_sleep")
             return m.inBed > 0 ? m : nil
         }
         return nil
@@ -103,6 +106,7 @@ public enum SleepStageTotals {
         for j in stagesJSONs {
             if let m = minutes(fromStagesJSON: j) {
                 total.awake += m.awake; total.light += m.light
+                total.unstaged += m.unstaged
                 total.deep += m.deep; total.rem += m.rem
                 any = true
             }
@@ -681,12 +685,13 @@ public enum SleepStageTotals {
         for j in stagesJSONs {
             if let m = minutes(fromStagesJSON: j) {
                 total.awake += m.awake; total.light += m.light
+                total.unstaged += m.unstaged
                 total.deep += m.deep; total.rem += m.rem
                 any = true
             }
         }
         guard any else { return nil }
-        let dict: [String: Double] = ["awake": total.awake, "light": total.light,
+        let dict: [String: Double] = ["manual_sleep": total.unstaged, "awake": total.awake, "light": total.light,
                                       "deep": total.deep, "rem": total.rem]
         return (try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys]))
             .flatMap { String(data: $0, encoding: .utf8) }

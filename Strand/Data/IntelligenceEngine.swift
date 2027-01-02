@@ -2022,6 +2022,13 @@ final class IntelligenceEngine: ObservableObject {
         // fold take its UserDefaults default while the trace read its own copy would leave a window -
         // however small - where a diagnostic describes a fold the score did not perform.
         let hrvEpoch = Baselines.hrvBaselineEpoch()
+        let retainedSessions = await repo.computedSleepSessions(from: now - (ChargeBaselines.windowDays + 2) * 86_400, to: now, limit: 1000)
+        let retained = ChargeBaselines.retainedNights(retainedSessions, excluding: Set(nightlyHrvByDay.keys),
+                                                       offset: tzOffset)
+        for row in retained {
+            nightlyHrvByDay[row.day] = row.avgHrv
+            nightlyRhrByDay[row.day] = row.restingHr.map { Double($0) }
+        }
         let hrvHistory = ChargeBaselines.history(imported: importedNights { $0.avgHrv }, own: ownNights(nightlyHrvByDay),
                                                  anchorDay: newestDay, cfg: hrvCfg, baselineEpoch: hrvEpoch)
         let rhrHistory = ChargeBaselines.history(imported: importedNights { $0.restingHr.map(Double.init) },
