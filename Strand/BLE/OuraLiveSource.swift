@@ -281,7 +281,7 @@ public final class OuraLiveSource: NSObject, ObservableObject {
     private let onSerial: (String) -> Void
     /// The ring generation (carried on `PairedDevice.model`, recovered via `OuraRingGen.from(model:)`).
     /// Selects the MTU clamp, which characteristics to discover, and the live-HR command set.
-    private let ringGen: OuraRingGen
+    private var ringGen: OuraRingGen
     /// Supplies the 16-byte application install key (from the Keychain) for this ring, or nil. A nil key
     /// drives the honest `needsPairing` path: the driver answers `.needsKeyInstall` and we never fake data.
     private let authKey: () -> Data?
@@ -491,6 +491,23 @@ public final class OuraLiveSource: NSObject, ObservableObject {
     // MARK: - CoreBluetooth state (OWN central, separate from WHOOP)
 
     private var central: CBCentralManager!
+    private var triedPlainCentral = false
+
+    // A newly created restoration manager can be unusable after a source swap.
+    // Only retry before a peripheral has been acquired. Keep pendingConnectID
+    // for the normal poweredOn replay. Never replace a functioning connection.
+    private func retryUnsupportedManager() {
+        #if os(iOS)
+        guard feedsLive, !intentionalDisconnect, !triedPlainCentral,
+              central.state == .unsupported, pendingConnectID != nil,
+              peripheral == nil, !scanning else { return }
+        triedPlainCentral = true
+        log("Oura: manager unsupported before connection - retrying once without restoration")
+        central.delegate = nil
+        seenPeripherals.removeAll()
+        central = CBCentralManager(delegate: self, queue: nil)
+        #endif
+    }
     private var peripheral: CBPeripheral?
     private var writeCharacteristic: CBCharacteristic?
     /// The notify characteristic, kept so the auth watchdog can toggle its subscription (#2304).
@@ -1635,6 +1652,7 @@ public final class OuraLiveSource: NSObject, ObservableObject {
         // intent instead: `centralManagerDidUpdateState` asks again once the answer means something.
         guard central.state == .poweredOn else {
             pendingConnectID = id
+            retryUnsupportedManager()
             log("Oura: connect to \(id) deferred - Bluetooth not powered on (state=\(central.state.rawValue))")
             return
         }
@@ -2878,6 +2896,11 @@ extension OuraLiveSource: @preconcurrency CBCentralManagerDelegate {
     }
 
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard central === self.central else { return }
+        if central.state == .unsupported {
+            log("Oura: Bluetooth manager reported unsupported")
+            retryUnsupportedManager()
+        }
         switch central.state {
         case .poweredOn:
             // Replay any intent that arrived before the radio was ready. The retrieve is re-issued
@@ -3292,6 +3315,7 @@ extension OuraLiveSource: @preconcurrency CBPeripheralDelegate {
                 if let gen = OuraRingGen.from(hardwareId: str) {
                     if gen != ringGen {
                         log("Oura: generation from hardware id \(str) is \(gen.displayName) (was \(ringGen.displayName)) - correcting model")
+                        ringGen = gen
                         onModel(gen.displayName)
                     }
                 } else if Self.isPlausibleSerial(str) {
